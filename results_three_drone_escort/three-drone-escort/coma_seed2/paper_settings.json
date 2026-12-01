@@ -1,0 +1,8 @@
+{
+  "optimizer": "RMSprop",
+  "rmsprop_alpha": 0.99,
+  "target_sync_critic_updates": 150,
+  "epsilon_start": 0.5,
+  "epsilon_end": 0.02,
+  "epsilon_anneal_batches": 750
+}

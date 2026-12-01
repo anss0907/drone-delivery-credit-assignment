@@ -1,0 +1,637 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[top=21mm,bottom=21mm,left=23mm,right=23mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array}
+\usepackage[expansion=false]{microtype}
+\usepackage{graphicx,multicol,caption}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{images/}}
+\setlength{\columnsep}{6mm}
+\setlength{\multicolsep}{0.45em}
+\captionsetup{font=small,labelfont=bf,skip=4pt,hypcap=false}
+\newcommand{\reportfigure}[4]{%
+  \par\noindent\begin{minipage}{\textwidth}\centering
+  \includegraphics[width=\linewidth,height=#2,keepaspectratio]{#1}\par
+  \captionof{figure}{#3}\label{#4}
+  \end{minipage}\par
+}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+\newcommand{\impl}[1]{\texttt{#1}}
+\setlength{\emergencystretch}{2em}
+
+\title{\textbf{Credit Assignment for Cooperative Delivery Drones}\\
+\large Shared Reward, Dr.Reinforce, and COMA in a Grid City}
+\author{Muhammad Anss\\Student Number 50066406\\AIAA5034 --- Reinforcement Learning and Optimization}
+\date{}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+We compare three ways of assigning credit to three delivery drones that
+receive a team reward in a custom \(6\times6\) grid city. The methods are a
+shared reward actor--critic with a centralized state-value baseline,
+Dr.Reinforce with simulator-based difference rewards, and Counterfactual Multi-Agent Policy Gradients (COMA).
+We train each method on five seeds in five settings, including three
+reward designs for the same delivery task and two cooperative transport
+tasks. Shared reward leads the learning-curve average in all five settings.
+COMA finishes slightly ahead with Pickup and Progress Rewards
+(25.11 versus 24.86 deliveries per episode), while Difference improves
+from 3.49 under Sparse Delivery Reward to 24.10 under Pickup and Progress Rewards. On Light and Heavy Parcels, Shared and Difference each reach 100\% final success and COMA
+reaches 95\%. On Three-Drone Escort, final success is 79.0\%, 48.0\%, and
+17.3\%, respectively. These results distinguish sample efficiency from
+final performance and show how the reward design and coordination rules
+affect the observed value of counterfactual credit assignment.
+\end{abstract}
+
+\begin{multicols}{2}
+\section{Introduction}
+Delivering a parcel creates a reward for the whole team. In the same time
+step, one drone may reach the depot, another may move toward a parcel, and a
+third may wait. A common reward gives all three the same feedback even when
+their immediate contributions differ. In a cooperative carry, the opposite
+problem also arises. A move that accomplishes little on its own can be
+essential when a teammate makes a compatible move.
+
+This project asks three questions. Which method learns useful delivery
+behaviour with fewer environment interactions? Which reaches the best
+performance at the end of training? How do those answers change when the
+reward becomes denser or the parcel requires joint transport? We hold the
+environment and evaluation protocol fixed across methods within each
+setting. We report throughput, task completion, variability across seeds,
+and the computational work required by each method.
+\end{multicols}
+
+\begin{multicols}{2}
+\section{Literature review}
+\subsection{Centralized training and shared feedback}
+In cooperative multi-agent reinforcement learning, several agents act
+on their own observations and optimize a common team objective.
+Centralized training with decentralized execution gives the learner
+access to information such as the global state, while each actor
+chooses its action without the teammates' current choices
+\cite{foerster}. A central value function can estimate whether the
+team is doing better than expected for the current state. A shared
+TD error still weights all drones' actions equally at that step.
+Evidence from MAPPO shows that centralized value baselines can work
+well on cooperative benchmarks \cite{yu}. That motivates Central-V
+as a substantive baseline for this study, which uses its own
+on-policy update.
+
+\subsection{Immediate and long-term counterfactuals}
+Wolpert and Tumer~\cite{wolpert} develop individual utilities that
+measure an agent's marginal contribution to a shared objective.
+Dr.Reinforce applies the same idea to policy gradients by comparing
+the actual immediate team reward with a policy-weighted reward over
+alternative actions by one agent \cite{castellini}. Discounted
+differences provide the actor signal without a value critic.
+Castellini et al.\ also study a learned reward model when exact
+counterfactual rewards are unavailable. In this grid the simulator
+can evaluate them directly, at the cost of extra transitions.
+
+COMA compares alternative actions using a centralized estimate of
+future team return \cite{foerster}. Its StarCraft results motivate
+testing this approach when agents must coordinate over several
+steps. The critic must learn useful values for alternatives from
+sampled trajectories. This is a different trade-off from Dr.Reinforce,
+which obtains exact one-step comparisons but may get identical rewards
+for several navigation actions. QMIX offers another approach by
+factoring a joint action value into a monotonic function of individual
+values \cite{rashid}. These approaches illustrate why results can
+depend on how a learner represents interactions among teammates.
+
+\subsection{Reward design and the gap addressed here}
+Potential-based shaping adds a discounted change in state potential
+and can preserve the underlying optimal policy under the conditions of
+Ng et al.~\cite{ng}. In parcel delivery, distance to a pickup or depot
+can supply intermediate feedback. Paying separately for pickup and
+movement progress changes the training objective more directly. The
+open-grid experiments compare these reward choices on the same task.
+
+The original COMA and Dr.Reinforce studies motivate two questions for
+delivery. Does direct reward differencing become more useful when
+ordinary movement changes the immediate team score? Does estimating
+long-term counterfactual value help when a good move requires matching
+actions from teammates? The three open-grid rewards address the first
+question, while the two heavy-parcel tasks test whether the methods
+remain effective as the transport rules demand more coordination.
+\end{multicols}
+
+\begin{multicols}{2}
+\section{Environment}
+\subsection{Grid, observations and actions}
+The simulator uses zero-based coordinates on a \(6\times6\) grid and a
+fixed depot at \((3,3)\). Three drones select north, south, east, west,
+or stay at every step. All actions are selected simultaneously. Grid
+boundary moves are masked. Pickup and drop-off are resolved by the
+simulator, so the policy only selects movement actions. The actors share
+parameters and observe own position, load and time remaining, and
+relative information about the depot, parcels and teammates. The
+coordination modes additionally expose heavy-parcel location, carrier
+status and recent actual movements. The centralized critics use global
+features. COMA also conditions its action-value estimates on focal
+observations, focal identity and the other drones' actions.
+
+\subsection{Tasks}
+\begin{description}
+\item[Open-grid delivery.] Each episode starts with three empty drones and
+three parcels placed on distinct eligible cells using the layout seed.
+A drone can carry one parcel. An empty drone picks up a parcel on its
+cell, and a loaded drone delivers at the depot. A delivered parcel
+respawns on a free eligible cell, so the total number of deliveries can
+exceed three. Drones may share cells. The horizon is 60 steps. Sparse Delivery Reward,
+Distance-Potential Shaping, and Pickup and Progress Rewards all use
+this same task and differ in their training reward.
+
+\item[Light and Heavy Parcels.] A light parcel can be transported by one drone. A heavy
+parcel spawns on an interior row or column aligned with the depot. Two
+empty drones must occupy opposite slots perpendicular to that route.
+Once attached, both must move together toward the depot to advance the
+parcel. An invalid carry attempt leaves the carriers in their previous
+positions. The episode ends when both parcels are delivered or after
+40 steps.
+
+\item[Three-Drone Escort.] Three drones start near one interior parcel. They
+must occupy distinct adjacent cells to pick it up. The simulator
+chooses the drone closest to the depot, breaking ties by index, as the
+carrier. The remaining two drones must end each accepted move at
+distinct cells adjacent to the carrier. The carrier may not move into
+an escort's previous cell. Invalid formation moves restore the
+previous positions. Delivery or the 40-step horizon ends the episode.
+\end{description}
+
+Figure~\ref{fig:environment} illustrates the tasks. The two coordination tasks require different sequences of joint actions.
+Light and Heavy Parcels allow a light delivery even when the drones fail to
+coordinate on the heavy one. Three-Drone Escort requires all three drones
+first to assemble and then to stay in formation. We therefore record
+both formation and delivery to distinguish failure to assemble from
+failure to transport.
+\end{multicols}
+\reportfigure{environment-layouts.pdf}{48mm}{Illustrative layouts. Numbered circles are drones, squares are ordinary parcels, and diamonds are heavy parcels. The mixed-task example shows the two required carry slots. The escort example shows three adjacent assembly positions.}{fig:environment}
+
+\begin{multicols}{2}
+\section{Reward design}
+Let \(n_t\) be the number of completed deliveries on a transition. In
+the open grid the reference team reward is \(r_t^{\mathrm{ref}} =
+n_t-0.02\), since parcels remain in circulation. The undiscoun\-ted sum
+of these reference rewards is the team return reported for all three
+open-grid training conditions. Changing the training reward can then
+alter which policy is learned while throughput and team return retain
+a common evaluation meaning.
+\end{multicols}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+Setting & Training reward \\
+\midrule
+Sparse Delivery Reward & Reference team reward, with feedback for deliveries and the step cost.\\
+Distance-Potential Shaping & Reference reward plus a potential change based on
+Manhattan distance.\\
+Pickup and Progress Rewards & \(+1\) for each pickup and each drop-off, \(+0.5/7\)
+per drone that moves closer to its pre-step target, \(-1/7\) if it
+does not move closer when there is a target, and \(-1/7\) per co-located
+drone pair after the move. This event score replaces the open-grid
+reference reward during training.\\
+Light and Heavy Parcels and Three-Drone Escort & Reference coordination reward plus
+a task-specific potential change.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+\begin{multicols}{2}
+For open-grid shaping, \(\Phi(s)\) is the negative mean target distance
+over the three drones. The target for a loaded drone is the depot.
+For an empty drone it is the nearest ground parcel, with a zero
+distance term if none is available. The progress term in Pickup and Progress Rewards uses
+the same target type, with the target set held fixed from the
+pre-transition state when comparing distances. Paying for pickups and
+penalizing co-location can change which behaviour is favoured, so this
+setting is a separate training reward design.
+
+In the coordination tasks, the reference reward pays \(+1\) for each
+light pickup or delivery and \(+2\) for each heavy pickup or delivery.
+It subtracts \(0.02\) per active transition, including the final move,
+\(0.1\) for an invalid carry attempt, and \(0.01\) per immediate reversal
+of a drone's actual movement. The task-specific potential uses distances
+to pickup positions and the depot, accounting for the heavy parcel and
+required formation. The pickup bonus allows an agent to earn a
+positive return after assembling even when delivery fails. This makes
+delivery success essential for interpreting coordination returns.
+
+In all shaped modes the added term is
+\[
+r_t^{\mathrm{train}}-r_t^{\mathrm{ref}}
+   =0.05\bigl(\gamma_{\mathrm{shape}}\Phi(s_{t+1})-\Phi(s_t)\bigr).
+\]
+Potential is zero at episode termination. The implementation uses the
+configured discount for the shaping term, \(0.97\) for Shared and
+Difference and \(0.99\) for COMA. The potential function and coefficient
+\(0.05\) are common within a task. The discount difference is one limit
+on attributing results solely to the credit rule.
+\end{multicols}
+
+\begin{multicols}{2}
+\section{Learning algorithms}
+\subsection{Shared reward with a centralized value baseline}
+The critic fits a scalar \(V(s_t)\) to team TD(\(\lambda\)) targets.
+The shared actor applies the same one-step team TD error to every drone
+at time \(t\),
+\[
+w_t^i=r_t^{\mathrm{train}}+\gamma V(s_{t+1})-V(s_t).
+\]
+At termination the bootstrap is zero. This provides a state-dependent
+baseline and retains a common team learning signal for all actors.
+
+\subsection{Dr.Reinforce}
+For each legal alternative \(u\) of drone \(i\), the simulator starts
+from the recorded state and scores the transition obtained by replacing
+only that drone's action. With \(R(s,\mathbf a)\) denoting the
+training reward computed from the transition, the stepwise difference is
+\[
+D_t^i=R(s_t,\mathbf a_t)-
+    \sum_u \pi_i(u\mid o_t^i)R(s_t,(\mathbf a_t^{-i},u)).
+\]
+The actual transition reward is reused for the sampled action.
+Alternative transitions leave the live rollout untouched. The actor
+weight is \(\gamma^t\sum_{k=t}^{T-1}\gamma^{k-t}D_k^i\), with no
+critic. Over a fixed-length rollout, a constant per-step cost cancels
+from the immediate difference. A delivery event or a change in movement
+reward can produce a nonzero difference.
+
+\subsection{COMA}
+COMA conditions its policy on observation history,
+previous action and drone identity. Write that information as
+\(\tau_t^i\). The critic takes global state, focal observation and
+identity, and teammates' actions. It returns one value per candidate
+action of drone \(i\). The resulting weight is
+\begin{align*}
+w_t^i &= Q_i(s_t,\mathbf a_t^{-i},a_t^i)\\
+      &\quad-\sum_u\pi_i(u\mid\tau_t^i)Q_i(s_t,\mathbf a_t^{-i},u).
+\end{align*}
+Focal observation and identity are implicit in \(Q_i\). The critic fits
+TD(\(\lambda\)) targets using a target network and updates in reverse
+time within each batch. Alternatives are evaluated by the critic
+without extra environment transitions. The implementation adapts the
+algorithm in \cite{foerster} to the drone simulator and uses the
+rollout budgets in Section~\ref{sec:protocol}.
+
+All three actors optimize an on-policy log-probability loss weighted by
+their respective signals, treating those weights as fixed for the actor
+gradient. The Shared and Difference actor losses also include entropy
+regularization. Padding only aligns variable-length episodes in the
+learner. It is masked out of losses and never counted as environment
+interaction.
+\end{multicols}
+
+\begin{multicols}{2}
+\section{Experimental protocol}
+\label{sec:protocol}
+The experiment has 75 runs: five settings, three methods and five
+training seeds (0--4). Each run uses 10,000 batches. One environment step
+is a joint transition for three drones. The open grid collects 16
+episodes of 60 steps per batch, for 9.6 million steps per run.
+The coordination tasks collect eight episodes per batch with a
+40-step maximum, for up to 3.2 million steps per run. Successful
+coordination episodes stop earlier and therefore reduce the number of
+environment steps collected at a fixed batch count.
+\end{multicols}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}lYY@{}}
+\toprule
+Setting & Shared and Difference & COMA \\
+\midrule
+Optimizer & Adam & RMSprop, \(\alpha=0.99\) \\
+Actor learning rate & \(0.001\) & \(0.0005\) \\
+Critic learning rate & \(0.002\) for Shared & \(0.0005\) \\
+Discount \(\gamma\) & \(0.97\) & \(0.99\) \\
+Critic trace \(\lambda\) & \(0.8\) for Shared & \(0.8\) \\
+Target copy & Every 5 batches for Shared & Every 150 critic updates \\
+Exploration & Entropy coefficient \(0.01\) & Uniform mixture over legal
+actions, \(0.50\) to \(0.02\) over 750 batches \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\begin{multicols}{2}
+Evaluation uses 80 fixed held-out layout seeds (10000--10079), seeded
+action sampling from each frozen policy, and no updates. COMA's
+configured probability floor is retained during evaluation. Open-grid
+evaluation occurs every 20 batches. Coordination evaluations are
+scheduled around each 100,000-step milestone. All runs also have
+initial and final evaluations. Training steps exclude evaluation
+transitions and additional simulator queries. Figure~\ref{fig:threshold}
+uses a fixed threshold within each task family.
+
+\subsection{Reproducibility}
+The \impl{drone\_delivery} package uses PyTorch.
+{\raggedright Open \impl{AIAA\_5034\_Project\_50066406} and activate your Python environment. Then run\par}
+\noindent\begin{minipage}{\columnwidth}
+\begin{verbatim}
+python -m drone_delivery \
+  --mode pickup-and-progress-rewards \
+  --method all \
+  --seed 0 --batches 10000 \
+  --out-dir results_reproduction
+\end{verbatim}
+\end{minipage}\par
+{\raggedright Repeat for seeds 0--4. The other modes are
+\impl{sparse-delivery-reward},
+\impl{distance-potential-shaping},
+\impl{light-and-heavy-parcels},
+and \impl{three-drone-escort}.\par}
+
+Each run writes \impl{metrics.csv},
+\impl{episodes.csv}, \impl{config.json}, and \impl{actor.pt}. COMA also
+writes \impl{paper\_settings.json}. Results use finalized checkpoint logs. All 75 runs have final evaluations
+and saved actors. Earlier pilots informed the task design and motivated the switch
+from a batch-updated COMA critic to reverse-time updates.
+The tables use only the finalized runs, including immediate termination
+on delivery completion in both coordination tasks. Run
+\impl{python visualization.py} from the submission folder to regenerate the figures.
+\end{multicols}
+
+\reportfigure{steps-to-performance-threshold.pdf}{47mm}{First observed threshold crossing by seed. Circles denote Shared, squares Dr.Reinforce, and triangles COMA. The labels give the number of seeds that crossed by the common budget.}{fig:threshold}
+\begin{multicols}{2}
+\section{Final evaluation}
+Table~\ref{tab:final} shows the evaluations at batch 10,000. Figure~\ref{fig:final} shows individual seed results. Entries
+are mean \(\pm\) sample standard deviation across the five training
+seeds. Each seed contributes one mean from its 80 evaluation episodes.
+Traffic in the open grid continues after a delivery, so the main
+outcome there is throughput. In Light and Heavy Parcels success means delivering
+both parcels. In Three-Drone Escort it means delivering the single
+cooperative parcel.
+\end{multicols}
+\begin{center}
+\small
+\begin{minipage}{\linewidth}\centering
+\refstepcounter{table}\label{tab:final}
+\textbf{Table \thetable. Final task performance at batch 10,000.}
+
+\begin{tabularx}{\linewidth}{@{}Yrrr@{}}
+\toprule
+Setting and outcome & Shared & Difference & COMA \\
+\midrule
+Sparse Delivery Reward (deliveries/episode) & \(24.59\pm0.29\) & \(3.49\pm0.19\) & \(24.42\pm0.55\) \\
+Distance-Potential Shaping (deliveries/episode) & \(24.63\pm0.30\) & \(6.65\pm0.93\) & \(23.91\pm0.57\) \\
+Pickup and Progress Rewards (deliveries/episode) & \(24.86\pm0.18\) & \(24.10\pm0.05\) & \(25.11\pm0.34\) \\
+Light and Heavy Parcels (success \%) & \(100\pm0\) & \(100\pm0\) & \(95.0\pm7.2\) \\
+Three-Drone Escort (success \%) & \(79.0\pm5.0\) & \(48.0\pm4.6\) & \(17.3\pm32.0\) \\
+\bottomrule
+\end{tabularx}
+\end{minipage}
+\end{center}
+\begin{multicols}{2}
+\subsection{Open-grid throughput}
+Shared and COMA finish only 0.18 deliveries apart under Sparse Delivery Reward. Shared leads on Distance-Potential Shaping by 0.72 deliveries.
+Pickup and Progress Rewards is the only setting where COMA has the highest final
+mean. The unrounded gain over Shared is 0.245 deliveries per episode,
+approximately 1\%, with a higher score in three of the five paired
+seeds. This is a descriptive result based on five seeds. The largest
+change associated with the open-grid reward design is for Difference,
+which rises from 3.49 to 24.10 deliveries per episode between Sparse Delivery Reward
+and Pickup and Progress Rewards. Distance-Potential Shaping improves the Sparse Delivery Reward result for
+Difference but leaves a large gap to the other two methods.
+
+\subsection{Task completion and team return}
+Both Shared and Difference complete every final evaluation episode in
+Light and Heavy Parcels. COMA completes 95\% on average, with seed outcomes from
+82.5\% to 100\%. In Three-Drone Escort, COMA finishes at 73.75\% and
+12.5\% for two seeds, with zero completed deliveries in the other three.
+Shared's five final seed scores are between 72.5\% and 86.25\%.
+
+Mean undiscounted reference return in Shared, Difference, COMA order
+is \(23.39,2.29,23.22\) for Sparse Delivery Reward, \(23.43,5.45,22.71\) for Distance-Potential Shaping, and \(23.66,22.90,23.91\) for Pickup and Progress Rewards. It is
+\(5.84,5.83,5.43\) for Light and Heavy Parcels and \(2.71,1.27,1.46\) for
+Three-Drone Escort. COMA's Three-Drone Escort return exceeds Difference's
+despite lower success. Formation was recorded in 98.5\% of final COMA
+evaluation episodes on average, giving pickup reward even in many
+episodes without a completed delivery (Figure~\ref{fig:coordination}).
+\end{multicols}
+\reportfigure{final-performance.pdf}{76mm}{Final scores at batch 10,000. Grey lines pair the same training seed across methods. The Pickup and Progress Rewards panel uses a narrower vertical scale to resolve small differences in throughput.}{fig:final}
+
+\reportfigure{learning-curves-first-3m-steps.pdf}{76mm}{Learning curves at matched environment steps. Lines are five-seed means and shading is one sample standard deviation. Success bands are clipped to 0--100\%. The open-grid panels show the first three million steps. The coordination panels stop at their shorter common budgets.}{fig:learning}
+\begin{multicols}{2}
+\section{Learning speed and completion}
+\subsection{Comparison at equal environment interaction}
+Final batch comparisons measure performance after the same number of
+actor updates. For sample efficiency, we use actual training
+environment steps. The comparison ends at the smallest final step count
+across the 15 runs of each setting, so every seed contributes over the
+same interval. The interval is 9.6 million steps for the open grid,
+947,006 for Light and Heavy Parcels, and 1,603,674 for Three-Drone Escort.
+The normalized area under the learning curve is the trapezoidal
+integral of evaluation performance divided by the common step budget.
+Where needed, we linearly interpolate at the boundary. The result is a
+time-weighted mean in the same units as the original outcome. The open-grid
+curve averages use the full 9.6 million steps. The figure zooms in on
+the first three million to show early learning.
+\end{multicols}
+\begin{center}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Setting & Shared & Difference & COMA \\
+\midrule
+Sparse Delivery Reward (deliveries/episode) & 23.74 & 4.63 & 22.54 \\
+Distance-Potential Shaping (deliveries/episode) & 23.89 & 7.62 & 22.54 \\
+Pickup and Progress Rewards (deliveries/episode) & 23.84 & 23.41 & 23.38 \\
+Light and Heavy Parcels (success \%) & 72.3 & 51.3 & 63.8 \\
+Three-Drone Escort (success \%) & 57.4 & 35.8 & 11.1 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{multicols}{2}
+Shared has the highest curve average in all settings (Figure~\ref{fig:learning}). Figure~\ref{fig:threshold} shows how quickly individual seeds crossed the chosen thresholds. In Pickup and Progress Rewards,
+all five seeds of every method reach 20 deliveries per episode. The
+median first observed checkpoint reaching that threshold is 307,200
+steps for Shared, 384,000 for Difference, and 633,600 for COMA.
+Difference never reaches 20 in Sparse Delivery Reward or Distance-Potential Shaping. Shared and
+COMA reach it in all five seeds of both. In Light and Heavy Parcels the median
+first checkpoint at 50\% full completion is about 300,000 steps for
+Shared, 400,000 for COMA and 600,000 for Difference, with all seeds
+reaching the threshold. In Three-Drone Escort the number of seeds crossing
+50\% by the common budget is five for Shared, three for Difference,
+and one for COMA.
+
+\subsection{Time to delivery}
+At the common Light and Heavy Parcels endpoint, interpolated full success is
+98.8\% for Shared, 98.5\% for Difference and 91.9\% for COMA.
+The completion metric assigns unsuccessful episodes the 40-step
+horizon. Using the nearest recorded checkpoint per seed at that budget,
+the mean capped times are 8.1, 12.6 and 17.6 steps. Final capped
+times for Three-Drone Escort are 13.6, 24.3 and 34.6 steps. The cap keeps
+failed episodes in the time comparison and avoids a fast time
+computed from only a handful of successes. Figure~\ref{fig:coordination-outcomes}
+shows how completion and reference return vary across seeds.
+\end{multicols}
+\reportfigure{coordination-return-and-completion.pdf}{49mm}{Final reference return and capped completion steps. Each point represents one seed. Failed episodes count as 40 steps. A point farther left completes sooner or fails less often.}{fig:coordination-outcomes}
+
+\begin{multicols}{2}
+\section{Diagnostics and cost}
+\subsection{Policy entropy and contributions}
+Figure~\ref{fig:diagnostics} compares normalized policy entropy, computed
+by dividing entropy by the log of the number of legal actions.
+Under Sparse Delivery Reward, Dr.Reinforce stays close to uniform
+(\(0.976\)). Under Pickup and Progress Rewards, its entropy falls to
+\(0.182\) and throughput rises. Escort COMA has low entropy (\(0.099\))
+and low delivery success. Confident action selection can still produce
+poor task outcomes.
+
+The bars in Figure~\ref{fig:diagnostics} show each drone's share of
+credited deliveries in the open grid. We compute the shares within
+each seed and then average the seeds equally. The reference marks
+show equal thirds. Similar shares can occur at either high or low
+throughput. In the coordination tasks one drone gets the delivery
+credit even when others help carry the parcel. We use the formation
+and delivery measures in Figure~\ref{fig:coordination} for those tasks.
+
+\subsection{Computational cost}
+Figure~\ref{fig:computation} reports operation counts per 1,000
+real training steps. Dr.Reinforce makes roughly 10,600--11,600 extra
+simulator transitions in that interval to evaluate alternative actions.
+It trains no critic. Shared uses one critic optimizer step per batch.
+COMA uses one per occupied time slice, giving 62.5 per 1,000 training
+steps in the open grid versus about 1.04 for Shared. In coordination,
+COMA's count uses the longest real episode in each recorded batch.
+Each method performs one actor update per batch.
+
+These counts reflect different kinds of work. A simulator transition
+and a critic update differ in cost, and individual critic updates
+can differ in size. The runs used parallel processes, so elapsed
+training time was sensitive to resource contention. The counts allow
+comparison of the workloads across algorithms.
+\end{multicols}
+\reportfigure{heavy-parcel-pickup-and-delivery.pdf}{42mm}{Heavy-parcel acquisition (open marker) and delivery (filled marker) at the final checkpoint. Each vertical pair is one training seed.}{fig:coordination}
+\reportfigure{delivery-shares-and-policy-entropy.pdf}{64mm}{The first three panels show each drone's mean share of credited deliveries across seeds. Dashed lines mark equal thirds. The fourth panel shows final normalized entropy as a five-seed mean with one sample standard deviation.}{fig:diagnostics}
+\reportfigure{computational-work.pdf}{48mm}{Extra simulator transitions and critic optimizer steps per 1,000 actual training transitions. Points are five-seed means and whiskers show one sample standard deviation. The two panels measure distinct types of work.}{fig:computation}
+
+\begin{multicols}{2}
+\section{Discussion and conclusion}
+\subsection{Interpreting the differences}
+In the open grid, shared feedback suffices for high performance. Drones
+can pursue pickups concurrently, and successful policies experience many
+team deliveries per episode. A Central-V baseline can use the return
+associated with these states without estimating separate action values.
+Dr.Reinforce under Sparse Delivery Reward gets little immediate signal on ordinary
+movement steps where replacing a drone's action changes neither delivery
+count nor step cost. Discounted future differences can still carry useful
+information. The observed gains under Pickup and Progress Rewards are consistent with
+providing useful action-specific feedback earlier. Pickup, progress and
+collision terms changed together, so the contribution of each term
+remains unmeasured.
+
+COMA can capture the effect of a drone's move on future team reward.
+It nearly matches Shared under Sparse Delivery Reward and leads narrowly on the
+final checkpoint for Pickup and Progress Rewards. Its slower threshold crossing in that
+mode separates the final advantage from learning speed. Pickup and
+movement rewards create earlier feedback about individual choices.
+The critic can also estimate how those choices affect later team
+return. This may help COMA refine a strong policy late in training.
+The five seeds support a small final lead with uncertainty about its
+size and cause. In Three-Drone Escort,
+the high pickup frequency and low success identify transport after
+assembly as a bottleneck. Maintaining a valid formation requires
+compatible choices from all three drones. Few post-pickup deliveries
+could limit the examples available to learn good counterfactual values,
+but the logs do not directly measure critic accuracy for unchosen
+actions.
+
+The mixed-parcel task helps separate learning speed from final
+completion. COMA reaches the 50\% threshold earlier than Dr.Reinforce,
+which is consistent with its critic learning some delayed value for
+compatible carrying moves. Shared reaches the threshold sooner than
+both. Once the team experiences complete deliveries, the centralized
+value baseline can learn from that feedback without fitting a separate
+value for each counterfactual action. By the end, Dr.Reinforce has
+caught Shared on completion. These mechanisms are interpretations of
+the logged behaviour and remain to be tested by measuring critic accuracy.
+
+\subsection{What the pilot runs showed}
+The development runs motivated changes to the reward and the COMA
+implementation. In a 384,000-step pilot, the early COMA implementation
+averaged 1.54 deliveries with sparse reward and 2.00 with distance
+shaping, versus 15.61 and 15.67 for Shared. In the longer Pickup and
+Progress Rewards experiment, the earlier COMA reached 11.10 deliveries
+per episode, compared with 25.11 for the finalized COMA. Several implementation settings changed together, including
+optimizer, exploration and critic scheduling. The
+pilot therefore motivates the implementation choice and cannot
+identify which individual change accounted for the gain. The main
+tables compare the finalized runs only.
+
+\subsection{Scope and limitations}
+We compare complete algorithm implementations at the same within-mode
+training budgets and on the same evaluation layouts. The implementations use different optimizers, discounts and exploration schedules. Isolating the
+credit rule would require a controlled ablation. Five seeds reveal
+escort instability and give limited precision for the open-grid final
+gap. The grid omits flight dynamics, obstacles and battery use. The
+open-grid modes vary reward on a common task. The coordination modes
+also change task structure and rollout budget.
+
+The scaled-reward advantage also varies within matched seed numbers.
+COMA minus Shared final throughput was \(-0.04,\,+0.98,\,-0.33,\,
++0.44,\,+0.18\) deliveries per episode for seeds 0--4, respectively
+(values rounded). Thus the mean gap reflects three positive
+differences of different sizes. These are five training-seed
+comparisons under a common set of simulated evaluation layouts. The
+observations support a modest lead at the tested checkpoint and
+provide limited evidence about how the methods would rank on a
+different set of tasks or with another training budget.
+
+\subsection{Conclusion}
+Shared is the most sample-efficient method in these experiments.
+Difference matches Shared on final Light and Heavy Parcels success and approaches
+its throughput when the reward provides useful movement and pickup
+feedback. COMA is competitive on the open grid, including a small
+final lead with Pickup and Progress Rewards, but reliably transporting a parcel with two
+escorts remains difficult. Follow-up studies could ablate event terms
+individually, match training settings across methods,
+and log invalid carry attempts to isolate transport failures.
+\end{multicols}
+{\small
+\begin{multicols}{2}
+\begin{thebibliography}{9}
+\setlength{\itemsep}{0pt}
+\bibitem{foerster}
+J. Foerster, G. Farquhar, T. Afouras, N. Nardelli, and S. Whiteson.
+Counterfactual multi-agent policy gradients.
+\emph{Proceedings of the AAAI Conference on Artificial Intelligence},
+32(1), 2018.
+\href{https://doi.org/10.1609/aaai.v32i1.11794}{DOI}.
+
+\bibitem{castellini}
+J. Castellini, S. Devlin, F. A. Oliehoek, and R. Savani.
+Difference rewards policy gradients.
+\emph{Proceedings of the 20th International Conference on Autonomous
+Agents and MultiAgent Systems}, 2021.
+\href{https://arxiv.org/abs/2012.11258}{Preprint}.
+
+\bibitem{ng}
+A. Y. Ng, D. Harada, and S. Russell.
+Policy invariance under reward transformations: Theory and application
+to reward shaping.
+\emph{Proceedings of the 16th International Conference on Machine Learning},
+1999.
+\href{https://people.eecs.berkeley.edu/~pabbeel/cs287-fa09/readings/NgHaradaRussell-shaping-ICML1999.pdf}{Paper}.
+\bibitem{wolpert}
+D. H. Wolpert and K. Tumer.
+Optimal wonderful life utility functions in multi-agent systems.
+NASA Ames Research Center, 2001.
+\href{https://ntrs.nasa.gov/archive/nasa/casi.ntrs.nasa.gov/20010071848.pdf}{Paper}.
+
+\bibitem{yu}
+C. Yu, A. Velu, E. Vinitsky, J. Gao, Y. Wang, A. Bayen, and Y. Wu.
+The surprising effectiveness of PPO in cooperative, multi-agent games.
+\emph{Advances in Neural Information Processing Systems}, 2022.
+\href{https://arxiv.org/abs/2103.01955}{Preprint}.
+
+\bibitem{rashid}
+T. Rashid et al.
+QMIX: Monotonic value function factorisation for deep multi-agent reinforcement learning.
+\emph{Proceedings of the 35th International Conference on Machine Learning}, 2018.
+\href{https://proceedings.mlr.press/v80/rashid18a.html}{Paper}.
+\end{thebibliography}
+\end{multicols}
+}
+\end{document}

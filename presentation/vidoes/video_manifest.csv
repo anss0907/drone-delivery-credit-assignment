@@ -1,0 +1,16 @@
+file,scenario,method,training_seed,layout_seed,steps,deliveries,goal,goal_completed
+sparse-delivery-reward_shared_seed2.mp4,sparse-delivery-reward,shared,2,10014,5,3,3,True
+sparse-delivery-reward_difference_seed2.mp4,sparse-delivery-reward,difference,2,10037,13,3,3,True
+sparse-delivery-reward_coma_seed2.mp4,sparse-delivery-reward,coma,2,10014,5,3,3,True
+distance-potential-shaping_shared_seed2.mp4,distance-potential-shaping,shared,2,10073,4,3,3,True
+distance-potential-shaping_difference_seed2.mp4,distance-potential-shaping,difference,2,10073,9,3,3,True
+distance-potential-shaping_coma_seed2.mp4,distance-potential-shaping,coma,2,10014,5,3,3,True
+pickup-and-progress-rewards_shared_seed2.mp4,pickup-and-progress-rewards,shared,2,10014,5,3,3,True
+pickup-and-progress-rewards_difference_seed2.mp4,pickup-and-progress-rewards,difference,2,10014,5,3,3,True
+pickup-and-progress-rewards_coma_seed2.mp4,pickup-and-progress-rewards,coma,2,10019,5,3,3,True
+light-and-heavy-parcels_shared_seed2.mp4,light-and-heavy-parcels,shared,2,10041,3,2,2,True
+light-and-heavy-parcels_difference_seed2.mp4,light-and-heavy-parcels,difference,2,10041,3,2,2,True
+light-and-heavy-parcels_coma_seed2.mp4,light-and-heavy-parcels,coma,2,10047,4,2,2,True
+three-drone-escort_shared_seed2.mp4,three-drone-escort,shared,2,10002,2,1,1,True
+three-drone-escort_difference_seed2.mp4,three-drone-escort,difference,2,10002,2,1,1,True
+three-drone-escort_coma_seed2_goal-not-completed.mp4,three-drone-escort,coma,2,10000,40,0,1,False
